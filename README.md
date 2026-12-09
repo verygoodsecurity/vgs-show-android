@@ -11,8 +11,10 @@ Table of contents
 <!--ts-->
    * [Dependencies](#dependencies)
    * [Structure](#structure)
+   * [AI Agent Integration](#ai-agent-integration)
    * [Integration](#integration)
-   * [Next steps](#next-steps)
+      * [Jetpack Compose (recommended)](#jetpack-compose-recommended)
+      * [XML Views](#xml-views)
    * [Releases](#releases)
    * [License](#license)
 <!--te-->
@@ -23,11 +25,11 @@ Table of contents
 
 | Dependency | Version |
 | :--- |:-------:|
-| Min SDK |   21    |
-| Target SDK |   34    |
-| org.jetbrains.kotlin:kotlin-gradle-plugin |  1.9.22 |
-| androidx.appcompat:appcompat |  1.6.1  |
-| com.squareup.okhttp3:okhttp | 4.12.0  |
+| Min SDK |   23    |
+| Target SDK |   37    |
+| org.jetbrains.kotlin:kotlin-gradle-plugin |  2.3.21 |
+| androidx.appcompat:appcompat |  1.7.1  |
+| com.squareup.okhttp3:okhttp |  5.5.0  |
 | androidx.compose.material or material3 (optional, for `VgsText`) | provided by your app |
 | com.verygoodsecurity:android-pdf-viewer (optional, for PDF) | provided by your app |
 
@@ -87,6 +89,75 @@ Do not break existing secure views; add tests for redaction and display.
 
 ## Integration
 For integration you need to install the [Android Studio](http://developer.android.com/sdk/index.html) and a [JDK](http://www.oracle.com/technetwork/java/javase/downloads/jdk8-downloads-2133151.html) on your machine.
+
+Add the dependency to your `build.gradle` file:
+
+```gradle
+dependencies {
+    implementation "com.verygoodsecurity:vgsshow:<version>"
+}
+```
+
+### Jetpack Compose (recommended)
+Native Compose widgets `VgsText`, `VgsImage` and `VgsPdf` are the primary way to reveal data. Each widget is driven by a state created with a `rememberVgs…State` function, which subscribes to `VGSShow` automatically.
+
+```kotlin
+@Composable
+fun RevealScreen() {
+    val context = LocalContext.current
+    val vgsShow = remember { VGSShow(context, "<VAULT_ID>", VGSEnvironment.Sandbox()) }
+
+    // Receive responses
+    DisposableEffect(vgsShow) {
+        val listener = object : VGSOnResponseListener {
+            override fun onResponse(response: VGSResponse) {
+                when (response) {
+                    is VGSResponse.Success -> { /* response.code */ }
+                    is VGSResponse.Error -> { /* response.code, response.message */ }
+                }
+            }
+        }
+        vgsShow.addOnResponseListener(listener)
+        onDispose {
+            vgsShow.removeOnResponseListener(listener)
+            vgsShow.onDestroy()
+        }
+    }
+
+    // States subscribe the widgets to VGSShow
+    val textState = rememberVgsTextState(
+        show = vgsShow,
+        contentPath = "<CONTENT_PATH>",
+        visualTransformation = VgsSecureVisualTransformation(VGSTextRange(0, 11)),
+    )
+    val imageState = rememberVgsImageState(vgsShow, "<CONTENT_PATH_TO_IMAGE>")
+    val pdfState = rememberVgsPdfState(vgsShow, "<CONTENT_PATH_TO_PDF>")
+
+    Column {
+        // import ...widget.compose.material.VgsText (or material3.VgsText)
+        VgsText(state = textState.value)
+        if (imageState.value.hasImage) VgsImage(imageState.value, contentDescription = "ID scan")
+        if (pdfState.value.hasDocument) VgsPdf(pdfState.value, Modifier.fillMaxSize())
+
+        // Reveal data
+        Button(onClick = {
+            vgsShow.requestAsync(
+                "/post",
+                VGSHttpMethod.POST,
+                mapOf("<FIELD_NAME>" to "<REVEAL_ALIAS>")
+            )
+        }) { Text("Reveal") }
+    }
+}
+```
+
+- Revealed values are never exposed to your code; they are only rendered or copied via `copyRawToClipboard` / `copyFormattedToClipboard`.
+- `VgsText` requires Compose Material or Material 3 in your app, and `VgsPdf` requires the `android-pdf-viewer` dependency.
+- Revealed content (text, image and PDF) is not kept across configuration changes; call `requestAsync` again after the screen is recreated.
+- `VGSTextViewWrapper`, `VGSImageViewWrapper` and `VGSPDFViewWrapper` are **deprecated** in favor of `VgsText`, `VgsImage` and `VgsPdf`.
+
+### XML Views
+Prefer classic Android Views? The secure views `VGSTextView`, `VGSImageView` and `VGSPDFView` remain fully supported.
 
 
 <table>
@@ -271,32 +342,6 @@ class MainActivity : AppCompatActivity() {
 
 </table>
 
-
-## Jetpack Compose
-Compose apps can use native widgets instead of the XML views. Each widget is driven by a state created with a `rememberVgs…State` function, which subscribes to `VGSShow` automatically.
-
-```kotlin
-@Composable
-fun RevealScreen(vgsShow: VGSShow) {
-    val textState = rememberVgsTextState(
-        show = vgsShow,
-        contentPath = "<CONTENT_PATH>",
-        visualTransformation = VgsSecureVisualTransformation(VGSTextRange(0, 11)),
-    )
-    val imageState = rememberVgsImageState(vgsShow, "<CONTENT_PATH_TO_IMAGE>")
-    val pdfState = rememberVgsPdfState(vgsShow, "<CONTENT_PATH_TO_PDF>")
-
-    // import ...widget.compose.material.VgsText (or material3.VgsText)
-    VgsText(state = textState.value)
-    if (imageState.value.hasImage) VgsImage(imageState.value, contentDescription = "ID scan")
-    if (pdfState.value.hasDocument) VgsPdf(pdfState.value, Modifier.fillMaxSize())
-}
-```
-
-- Revealed values are never exposed to your code; they are only rendered or copied via `copyRawToClipboard` / `copyFormattedToClipboard`.
-- `VgsText` requires Compose Material or Material 3 in your app, and `VgsPdf` requires the `android-pdf-viewer` dependency.
-- Revealed content (text, image and PDF) is not kept across configuration changes; call `requestAsync` again after the screen is recreated.
-- `VGSTextViewWrapper`, `VGSImageViewWrapper` and `VGSPDFViewWrapper` are deprecated in favor of these widgets.
 
 ## Releases
 To follow **VGS Show SDK** updates and changes check the [releases](https://github.com/verygoodsecurity/vgs-show-android/releases) page.
